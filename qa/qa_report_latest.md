@@ -1,10 +1,25 @@
-# QA Report - Jagal Gabut v2 Preview
+# QA Report - Jagal Gabut v2.1 (10 Cinematic Techniques)
 
 - Total renders: 4
 
 | Render | Size | Luma (Mean) | Contrast (Std) | Noise (HF Est) |
 | --- | --- | --- | --- | --- |
-| `s01_pos_ronda.png` | 1764 KB | 86.54 | 64.24 | 4.262 |
-| `s02_jalan_desa_ratna.png` | 1539 KB | 57.20 | 48.75 | 1.483 |
-| `s03_rumah_pak_rt.png` | 1541 KB | 89.79 | 62.28 | 2.116 |
-| `s04_jalan_desa_pulang.png` | 1378 KB | 76.53 | 47.33 | 1.033 |
+| `s01_pos_ronda.png` | 1103 KB | 68.63 | 61.13 | 0.636 |
+| `s02_jalan_desa_ratna.png` | 1067 KB | 43.19 | 44.19 | 0.530 |
+| `s03_rumah_pak_rt.png` | 1061 KB | 136.03 | 43.54 | 0.607 |
+| `s04_jalan_desa_pulang.png` | 1002 KB | 41.39 | 28.24 | 0.503 |
+
+## Verifikasi 10 Teknik Grafis Sinematik
+
+| # | Teknik | Status | Detail Implementasi |
+| --- | --- | --- | --- |
+| 01 | **Procedural Modeling** | `PASS` | Genteng ber-ridge, pagar silang bevel, tiang lampu ber-kap lengkap, plafon kayu s03, kentongan bambu, jam dinding, kalender, papan KETUA RT 03 |
+| 02 | **PBR Material** | `PASS` | Roughness/Metallic/IOR/Bump terpisah (plester 0.85, kayu 0.70, aspal 0.84, terakota 0.16, motor Metallic 0.55) |
+| 03 | **Procedural Texture** | `PASS` | Multi-layer Noise + Voronoi + Wave/Brick (serat kayu, retak plester, agregat aspal, nat keramik, mask genangan organik) |
+| 04 | **Hair and Fur** | `PASS` | Instanced grass tufts tepi jalan (s01/s02/s04) + coir bristle fibers keset pintu s03 |
+| 05 | **Clearcoat** | `PASS` | Coat Weight=1.0, Coat Roughness=0.05 pada motor Mbak Ratna, lantai terakota s03, cangkir kopi, dan genangan air |
+| 06 | **Instancing** | `PASS` | Linked-data mesh instancing untuk rumput, bilah pagar, genteng/ridge atap, dan daun pohon tropis |
+| 07 | **Wet Reflection** | `PASS` | Genangan s02 & s04 memakai noise alpha mask organik, Roughness 0.03-0.09, ripple bump 0.015 |
+| 08 | **Practical Lights** | `PASS` | Bohlam fisik dalam kap lampu (lampu kanan s04 menempel utuh di ujung lengan tiang), window emitters, cone falloff kuadratik opacity <= 0.05 |
+| 09 | **Depth of Field** | `PASS` | Shallow DoF aktif (s01 f/2.6, s02 f/2.5, s03 f/2.8, s04 f/2.4) fokus tepat ke karakter utama |
+| 10 | **Bloom & Color Grade** | `PASS` | Fog Glow selektif threshold=1.7 mix=-0.78, AgX Medium High Contrast, Color Balance warm/indigo, vignette tipis |
