@@ -1,0 +1,158 @@
+name: Build Jagal Gabut Full Video (1080x1920 @ 30 FPS)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - "build_audio_jagal_gabut.py"
+      - "compose_jagal_gabut_1080p30.py"
+      - ".github/workflows/build_jagal_gabut_full_video.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-full-video:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install system deps (FFmpeg + Blender libs + bold fonts)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core fonts-liberation libxrender1 libxi6 libxkbcommon0 libsm6 libgl1 libglib2.0-0
+          ffmpeg -version | head -n 1
+
+      - name: Install Python deps (pillow, numpy, edge-tts, soundfile)
+        run: |
+          python -m pip install --upgrade pip
+          pip install pillow numpy edge-tts soundfile
+
+      - name: Install Blender 4.5.0
+        run: |
+          wget -q https://download.blender.org/release/Blender4.5/blender-4.5.0-linux-x64.tar.xz
+          tar -xf blender-4.5.0-linux-x64.tar.xz
+          sudo mv blender-4.5.0-linux-x64 /opt/blender
+          sudo ln -sf /opt/blender/blender /usr/local/bin/blender
+          blender --version
+
+      - name: Optional CC0 night HDRI download (fallback to procedural world)
+        env:
+          NIGHT_HDRI_URL: ${{ vars.NIGHT_HDRI_URL }}
+        run: |
+          mkdir -p hdri
+          if [ -n "$NIGHT_HDRI_URL" ]; then
+            curl -fsSL --max-time 25 -o hdri/night.hdr "$NIGHT_HDRI_URL" || rm -f hdri/night.hdr
+          fi
+          ls -lh hdri || true
+
+      - name: Patch v2.2 render script for 1080x1920, balanced samples & s04 moon shift
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+
+          p = Path("render_jagal_gabut_preview.py")
+          src = p.read_text(encoding="utf-8")
+          src = src.replace("scene.render.resolution_x = 720", "scene.render.resolution_x = 1080")
+          src = src.replace("scene.render.resolution_y = 1280", "scene.render.resolution_y = 1920")
+          src = src.replace("setup_render(samples=56, adaptive_threshold=0.015)", "setup_render(samples=36, adaptive_threshold=0.02)")
+          src = src.replace("setup_render(samples=48, adaptive_threshold=0.018)", "setup_render(samples=32, adaptive_threshold=0.022)")
+          src = src.replace("setup_render(samples=48, adaptive_threshold=0.016)", "setup_render(samples=32, adaptive_threshold=0.02)")
+          old_moon = "add_crescent_moon_and_clouds(moon_loc=(1.9, 15.8, 6.0), radius=0.70, cloud_y=14.8)"
+          new_moon = "add_crescent_moon_and_clouds(moon_loc=(0.55, 15.8, 6.0), radius=0.70, cloud_y=14.8)"
+          if old_moon in src:
+              src = src.replace(old_moon, new_moon)
+              print("Patched s04 crescent moon position to (0.55, 15.8, 6.0)")
+          else:
+              print("WARNING: s04 moon line not matched exactly")
+          p.write_text(src, encoding="utf-8")
+          PY
+
+      - name: Generate v2.2 2D sprites & textures
+        run: python gen_assets_jagal_gabut.py
+
+      - name: Render 4 Blender 4.5 v2.2 plates at 1080x1920
+        run: blender --background --python render_jagal_gabut_preview.py
+
+      - name: Build Indonesian VO, SFX, BGM & exact karaoke timeline
+        run: python build_audio_jagal_gabut.py
+
+      - name: Compose 15-shot Jagal Gabut FULL 1080p30 MP4
+        run: python compose_jagal_gabut_1080p30.py
+
+      - name: Verify output with ffprobe & build 8-frame contact sheet
+        run: |
+          echo "=== FFPROBE ==="
+          ffprobe -v error -show_format -show_streams output/Jagal_Gabut_FULL_1080p30.mp4
+          ls -lh output/Jagal_Gabut_FULL_1080p30.mp4 audio/jagal_gabut_master.wav audio/timeline.json
+
+          python - <<'PY'
+          import json
+          import subprocess
+          from pathlib import Path
+          from PIL import Image
+
+          mp4 = Path("output/Jagal_Gabut_FULL_1080p30.mp4")
+          qa_dir = Path("qa")
+          qa_dir.mkdir(exist_ok=True)
+          tmp_dir = Path("qa/_frames_tmp")
+          tmp_dir.mkdir(exist_ok=True)
+
+          tl = json.loads(Path("audio/timeline.json").read_text(encoding="utf-8"))
+          dur = float(tl["total_duration"])
+          timestamps = [round(dur * f, 2) for f in (0.01, 0.11, 0.24, 0.37, 0.50, 0.65, 0.79, 0.92)]
+          imgs = []
+          for i, ts in enumerate(timestamps):
+              out_f = tmp_dir / f"f_{i:02d}.jpg"
+              subprocess.run(
+                  [
+                      "ffmpeg", "-y", "-loglevel", "error",
+                      "-ss", str(ts), "-i", str(mp4),
+                      "-frames:v", "1", "-q:v", "3", str(out_f),
+                  ],
+                  check=True,
+              )
+              imgs.append(Image.open(out_f).convert("RGB").resize((270, 480), Image.Resampling.LANCZOS))
+
+          sheet = Image.new("RGB", (1080, 960), (11, 11, 13))
+          for i, im in enumerate(imgs):
+              sheet.paste(im, ((i % 4) * 270, (i // 4) * 480))
+          sheet_path = qa_dir / "qa_jagal_gabut_video_frames.jpg"
+          sheet.save(sheet_path, quality=92)
+          print(f"OK contact sheet: {sheet_path} (timestamps={timestamps})")
+          PY
+
+      - name: Upload video artifact (jagal-gabut-full-1080p30-mp4)
+        uses: actions/upload-artifact@v4
+        with:
+          name: jagal-gabut-full-1080p30-mp4
+          path: |
+            output/Jagal_Gabut_FULL_1080p30.mp4
+            audio/timeline.json
+            qa/qa_jagal_gabut_video_frames.jpg
+
+      - name: Save preview MP4 to main if <= 45 MB [skip ci]
+        run: |
+          MP4="output/Jagal_Gabut_FULL_1080p30.mp4"
+          SIZE=$(stat -c%s "$MP4")
+          MAX=$((45 * 1024 * 1024))
+          echo "MP4 size bytes: $SIZE (limit: $MAX)"
+          mkdir -p previews qa
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add qa/qa_jagal_gabut_video_frames.jpg
+          if [ "$SIZE" -le "$MAX" ]; then
+            cp "$MP4" previews/Jagal_Gabut_FULL_1080p30.mp4
+            git add previews/Jagal_Gabut_FULL_1080p30.mp4
+            echo "Copied MP4 to previews/Jagal_Gabut_FULL_1080p30.mp4"
+          else
+            echo "MP4 exceeds 45 MB; skipping direct commit to previews/"
+          fi
+          git diff --cached --quiet || (git commit -m "Publish Jagal Gabut FULL 1080p30 preview & QA frames [skip ci]" && git push)
