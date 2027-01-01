@@ -1056,4 +1056,538 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+   pass  #  main()
+
+# === v2.2 (Rich Background & Detail Fix) ===
+def make_soft_cloud_mat(name: str = "NightCloudMat", opacity: float = 0.22):
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    trans = nt.nodes.new("ShaderNodeBsdfTransparent")
+    emit = nt.nodes.new("ShaderNodeEmission")
+    emit.inputs["Color"].default_value = (0.34, 0.42, 0.68, 1.0)
+    emit.inputs["Strength"].default_value = 0.75
+    lw = nt.nodes.new("ShaderNodeLayerWeight")
+    lw.inputs["Blend"].default_value = 0.5
+    inv = nt.nodes.new("ShaderNodeMath")
+    inv.operation = "SUBTRACT"
+    inv.inputs[0].default_value = 1.0
+    nt.links.new(lw.outputs["Facing"], inv.inputs[1])
+    pw = nt.nodes.new("ShaderNodeMath")
+    pw.operation = "POWER"
+    pw.inputs[1].default_value = 2.0
+    nt.links.new(inv.outputs["Value"], pw.inputs[0])
+    mul = nt.nodes.new("ShaderNodeMath")
+    mul.operation = "MULTIPLY"
+    mul.inputs[1].default_value = opacity
+    nt.links.new(pw.outputs["Value"], mul.inputs[0])
+    nt.links.new(mul.outputs["Value"], mix.inputs["Fac"])
+    nt.links.new(trans.outputs["BSDF"], mix.inputs[1])
+    nt.links.new(emit.outputs["Emission"], mix.inputs[2])
+    nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+    return mat
+
+
+def add_crescent_moon_and_clouds(moon_loc=(2.2, 16.0, 6.2), radius: float = 0.72, cloud_y: float = 15.0):
+    mat_moon = make_pbr_mat("MoonV22", (0.98, 0.96, 0.86, 1.0), roughness=0.4, emission=(0.98, 0.95, 0.82, 1.0), emission_strength=4.2)
+    mat_mask = make_pbr_mat("MoonMaskV22", (0.02, 0.035, 0.11, 1.0), roughness=1.0, emission=(0.025, 0.04, 0.12, 1.0), emission_strength=0.65)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=radius, location=moon_loc)
+    m = bpy.context.active_object
+    m.name = "CrescentMoonDisc"
+    m.data.materials.append(mat_moon)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=radius * 0.92, location=(moon_loc[0] - radius * 0.38, moon_loc[1] - radius * 0.36, moon_loc[2] + radius * 0.18))
+    mk = bpy.context.active_object
+    mk.name = "CrescentMoonMask"
+    mk.data.materials.append(mat_mask)
+    mk.visible_shadow = False
+    mat_cloud = make_soft_cloud_mat("SoftNightCloud", opacity=0.18)
+    for i, (cx, cz, sx, sz) in enumerate(((-2.8, moon_loc[2] + 0.5, 2.4, 0.24), (0.8, moon_loc[2] - 0.6, 2.8, 0.20), (3.8, moon_loc[2] + 0.9, 2.2, 0.22))):
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=1.0, location=(cx, cloud_y, cz))
+        c = bpy.context.active_object
+        c.name = f"NightCloud_{i}"
+        c.scale = (sx, 0.35, sz)
+        c.data.materials.append(mat_cloud)
+        c.visible_shadow = False
+
+
+def add_hill_silhouettes(y_dist: float = 13.5, mat_hill=None):
+    for i, (hx, hz, sx, sz) in enumerate(((-6.5, 1.8, 5.5, 2.4), (-1.5, 1.4, 4.8, 1.9), (3.2, 1.7, 5.6, 2.3), (7.5, 1.9, 5.0, 2.5))):
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=1.0, location=(hx, y_dist + (i % 2) * 1.4, hz - sz * 0.45))
+        h = bpy.context.active_object
+        h.name = f"HorizonHill_{i}"
+        h.scale = (sx, 1.6, sz)
+        h.data.materials.append(mat_hill)
+
+
+def add_banana_tree(loc, scale: float = 1.0, mat_trunk=None, mat_leaf=None):
+    x, y, z = loc
+    add_cyl("BananaTrunk", (x, y, z + 1.15 * scale), 0.11 * scale, 2.3 * scale, mat_trunk)
+    for i in range(6):
+        ang = i * (math.pi * 2.0 / 6.0)
+        tilt = 0.55 + (i % 2) * 0.28
+        fx = x + math.cos(ang) * 0.65 * scale
+        fy = y + math.sin(ang) * 0.65 * scale
+        fz = z + (2.35 + (i % 2) * 0.15) * scale
+        add_box(f"BananaFrond_{x:.1f}_{i}", (fx, fy, fz), (1.35 * scale, 0.32 * scale, 0.04 * scale), mat_leaf, rot=(0.0, tilt, ang))
+
+
+def add_potted_plant_leafy(loc, mat_pot, mat_leaf, scale: float = 1.0):
+    x, y, z = loc
+    add_cyl(f"NeatPot_{x:.1f}", (x, y, z + 0.21 * scale), 0.20 * scale, 0.42 * scale, mat_pot)
+    add_cyl(f"NeatPotRim_{x:.1f}", (x, y, z + 0.41 * scale), 0.23 * scale, 0.05 * scale, mat_pot)
+    for i in range(9):
+        ang = i * (math.pi * 2.0 / 9.0)
+        tier = 0.0 if i < 5 else 0.16
+        dist = (0.20 if i < 5 else 0.12) * scale
+        lx = x + math.cos(ang) * dist
+        ly = y + math.sin(ang) * dist
+        lz = z + (0.58 + tier) * scale
+        add_box(f"PlantLeaf_{x:.1f}_{i}", (lx, ly, lz), (0.38 * scale, 0.11 * scale, 0.025 * scale), mat_leaf, rot=(0.0, -0.58 - tier, ang))
+
+
+def add_catenary_cable(p0, p1, sag: float = 0.55, mat=None, segments: int = 16, radius: float = 0.015):
+    from mathutils import Vector
+    v0, v1 = Vector(p0), Vector(p1)
+    pts_c = []
+    for i in range(segments + 1):
+        t = i / segments
+        p = v0.lerp(v1, t)
+        # Smooth catenary droop
+        p.z -= sag * 4.0 * t * (1.0 - t)
+        pts_c.append(p)
+    for i in range(segments):
+        a, b = pts_c[i], pts_c[i + 1]
+        mid = (a + b) * 0.5
+        diff = b - a
+        seg_len = diff.length
+        rot = diff.to_track_quat("Z", "Y").to_euler()
+        add_cyl(f"CatenarySeg_{i}", (mid.x, mid.y, mid.z), radius, seg_len * 1.04, mat, rot=rot, verts=8)
+
+
+def add_village_gate_gapura(y_pos: float, mat_wall, mat_roof, mat_white):
+    for sx in (-2.1, 2.1):
+        add_box(f"GapuraPillar_{sx}", (sx, y_pos, 1.55), (0.48, 0.48, 3.1), mat_white, bevel=0.02)
+        add_box(f"GapuraBase_{sx}", (sx, y_pos, 0.38), (0.62, 0.62, 0.76), mat_wall, bevel=0.02)
+    add_box("GapuraBeam", (0.0, y_pos, 3.08), (4.7, 0.50, 0.42), mat_white, bevel=0.02)
+    add_box("GapuraRoofL", (-1.35, y_pos, 3.55), (2.9, 0.95, 0.14), mat_roof, rot=(0, -0.32, 0))
+    add_box("GapuraRoofR", (1.35, y_pos, 3.55), (2.9, 0.95, 0.14), mat_roof, rot=(0, 0.32, 0))
+
+
+def add_streetlight_v22(sx: float, sy: float, mat_pole, mat_bulb, energy=155.0, include_cone=False, cone_opacity=0.014):
+    """Fixed streetlight: bulb 100% seated INSIDE a deeper hood (zero floating orb below shade)."""
+    arm_dir = -1.0 if sx > 0 else 1.0
+    pole_h = 4.8
+    arm_len = 1.05
+    add_cyl(f"StreetPole_{sx}_{sy}", (sx, sy, pole_h * 0.5), 0.078, pole_h, mat_pole)
+    add_box(f"StreetBase_{sx}_{sy}", (sx, sy, 0.14), (0.24, 0.24, 0.28), mat_pole, bevel=0.02)
+    add_box(f"StreetArm_{sx}_{sy}", (sx + arm_dir * (arm_len * 0.5), sy, 4.66), (arm_len, 0.08, 0.08), mat_pole, bevel=0.01)
+    add_box(f"StreetBrace_{sx}_{sy}", (sx + arm_dir * 0.30, sy, 4.40), (0.58, 0.045, 0.045), mat_pole, rot=(0, -arm_dir * 0.62, 0))
+    tip_x = sx + arm_dir * (arm_len - 0.08)
+    # Deeper lamp hood (bottom rim z = 4.43, top z = 4.65)
+    bpy.ops.mesh.primitive_cone_add(vertices=24, radius1=0.26, radius2=0.08, depth=0.22, location=(tip_x, sy, 4.54))
+    shade = bpy.context.active_object
+    shade.name = f"LampShade_{sx}_{sy}"
+    shade.data.materials.append(mat_pole)
+    add_cyl(f"LampSocket_{sx}_{sy}", (tip_x, sy, 4.63), 0.055, 0.08, mat_pole)
+    # Bulb 100% INSIDE the hood (z=4.55, radius=0.044 -> spans 4.506..4.594, safely above rim 4.43!)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.044, location=(tip_x, sy, 4.55))
+    bulb = bpy.context.active_object
+    bulb.name = f"LampBulb_{sx}_{sy}"
+    bulb.data.materials.append(mat_bulb)
+    add_point_light((tip_x, sy, 4.30), energy=energy, color=(1.0, 0.85, 0.54), radius=0.22)
+    if include_cone:
+        add_light_cone((tip_x, sy, 2.25), r1=0.14, r2=1.95, depth=4.35, opacity=min(cone_opacity, 0.016))
+    return (tip_x, sy, 4.66)
+
+
+def add_alpha_graphic_plane(name, img_name: str, loc, width: float = 0.42, rot=(math.pi * 0.5, 0.0, 0.0), emit_strength: float = 0.24):
+    path = ASSETS / img_name
+    img = bpy.data.images.load(str(path))
+    aspect = img.size[1] / max(img.size[0], 1)
+    height = width * aspect
+    bpy.ops.mesh.primitive_plane_add(size=1.0, location=loc, rotation=rot)
+    obj = bpy.context.active_object
+    obj.name = name
+    obj.scale = (width, height, 1.0)
+    mat = bpy.data.materials.new(f"Mat_{name}")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = img
+    nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    nt.links.new(tex.outputs["Alpha"], bsdf.inputs["Alpha"])
+    nt.links.new(tex.outputs["Color"], bsdf.inputs["Emission Color"])
+    set_input(bsdf, ("Roughness",), 0.72)
+    set_input(bsdf, ("Specular IOR Level", "Specular"), 0.05)
+    set_input(bsdf, ("Emission Strength",), emit_strength)
+    obj.data.materials.append(mat)
+    return obj
+
+
+def build_s01_pos_ronda_v22() -> None:
+    reset_scene()
+    setup_render(samples=56, adaptive_threshold=0.015)
+    setup_world(horizon=(0.05, 0.08, 0.22, 1.0), zenith=(0.015, 0.025, 0.095, 1.0), strength=0.68)
+
+    mat_asphalt = make_pbr_mat("Asphalt", (0.09, 0.10, 0.12, 1.0), roughness=0.84, bump_scale=24.0, bump_strength=0.20, noise_mix=0.26, tex_pattern="asphalt")
+    mat_wood = make_pbr_mat("Wood", (0.34, 0.21, 0.11, 1.0), roughness=0.70, bump_scale=12.0, bump_strength=0.22, noise_mix=0.24, tex_pattern="wood")
+    mat_red = make_pbr_mat("PostRed", (0.68, 0.12, 0.11, 1.0), roughness=0.58, bump_scale=8.0, bump_strength=0.08)
+    mat_white = make_pbr_mat("PostWhite", (0.90, 0.88, 0.82, 1.0), roughness=0.62, bump_scale=8.0, bump_strength=0.08)
+    mat_zinc = make_pbr_mat("CorrugatedRoof", (0.28, 0.32, 0.36, 1.0), roughness=0.44, metallic=0.65, bump_scale=26.0, bump_strength=0.20)
+    mat_plaster = make_pbr_mat("Plaster", (0.72, 0.66, 0.56, 1.0), roughness=0.85, bump_scale=16.0, bump_strength=0.18, tex_pattern="plaster")
+    mat_bamboo = make_pbr_mat("Bamboo", (0.58, 0.46, 0.22, 1.0), roughness=0.55, bump_scale=14.0, bump_strength=0.14, tex_pattern="wood")
+    mat_leaf = make_pbr_mat("Leaf", (0.08, 0.26, 0.10, 1.0), roughness=0.68, bump_scale=18.0, bump_strength=0.12)
+    mat_hill = make_pbr_mat("HillDark", (0.04, 0.06, 0.11, 1.0), roughness=0.95)
+    mat_roof_tile = make_pbr_mat("RoofTile", (0.44, 0.18, 0.12, 1.0), roughness=0.72)
+    mat_win = make_pbr_mat("WarmWin", (1.0, 0.84, 0.46, 1.0), roughness=0.3, emission=(1.0, 0.80, 0.42, 1.0), emission_strength=3.8)
+    mat_bulb = make_pbr_mat("Bulb", (1.0, 0.90, 0.62, 1.0), roughness=0.15, ior=1.5, emission=(1.0, 0.86, 0.52, 1.0), emission_strength=7.0)
+    mat_shade = make_pbr_mat("LampShade", (0.16, 0.18, 0.20, 1.0), roughness=0.40, metallic=0.75)
+    mat_mug = make_pbr_mat("MugCeramic", (0.90, 0.86, 0.78, 1.0), roughness=0.18, coat=1.0, coat_roughness=0.05)
+    mat_thermos = make_pbr_mat("Thermos", (0.14, 0.42, 0.58, 1.0), roughness=0.26, metallic=0.35, coat=0.9, coat_roughness=0.06)
+    mat_sandal = make_pbr_mat("Sandal", (0.16, 0.42, 0.78, 1.0), roughness=0.75)
+    mat_jar = make_pbr_mat("Jar", (0.76, 0.88, 0.94, 1.0), roughness=0.12, ior=1.5, transmission=0.65)
+    mat_kerupuk = make_pbr_mat("Kerupuk", (0.90, 0.78, 0.52, 1.0), roughness=0.82)
+
+    add_box("Ground", (0, 0, -0.05), (24, 24, 0.1), mat_asphalt)
+    for i in range(7):
+        add_box(f"DeckPlank_{i}", (0, -0.9 + i * 0.34, 0.24), (3.4, 0.30, 0.08), mat_wood, bevel=0.01)
+    add_box("DeckStep", (0, -1.26, 0.11), (1.4, 0.34, 0.12), mat_wood, bevel=0.01)
+
+    for px in (-1.48, 1.48):
+        for py in (-0.98, 1.08):
+            for s in range(6):
+                m = mat_red if s % 2 == 0 else mat_white
+                add_box(f"Post_{px}_{py}_{s}", (px, py, 0.42 + s * 0.44), (0.14, 0.14, 0.44), m, bevel=0.01)
+    for px in (-1.48, 1.48):
+        add_box("RailTop", (px, 0.05, 1.06), (0.09, 2.0, 0.08), mat_white, bevel=0.012)
+        add_box("RailX1", (px, 0.05, 0.68), (0.08, 1.9, 0.07), mat_red, rot=(0.38, 0, 0), bevel=0.01)
+        add_box("RailX2", (px, 0.05, 0.68), (0.08, 1.9, 0.07), mat_white, rot=(-0.38, 0, 0), bevel=0.01)
+
+    # Interior wall with crisp poster_ronda.png + clock_face.png + calendar_wall.png
+    add_box("BackWall", (0, 1.15, 1.35), (3.1, 0.14, 2.3), mat_plaster)
+    add_sign_plane("PosterRonda", "poster_ronda.png", (0.0, 1.06, 1.66), width=0.68)
+    add_sign_plane("WallCalendarS01", "calendar_wall.png", (-0.95, 1.06, 1.56), width=0.38)
+    add_alpha_graphic_plane("WallClockS01", "clock_face.png", (0.95, 1.06, 1.78), width=0.36)
+
+    for rx in (-1.35, -0.45, 0.45, 1.35):
+        add_box("Rafter", (rx, 0.05, 2.86), (0.09, 2.85, 0.09), mat_wood)
+    base_ridge = add_box("_BaseS01Ridge", (0, 0, -50), (0.34, 3.0, 0.07), mat_zinc, rot=(0.12, 0, 0))
+    for i in range(11):
+        create_linked_instance(base_ridge, f"RoofRidge_{i}", (-1.6 + i * 0.32, 0.08, 2.98), (0.12, 0, 0))
+    bpy.data.objects.remove(base_ridge, do_unlink=True)
+
+    add_sign_plane("SignPosRonda", "sign_pos_ronda.png", (0.0, -1.07, 2.52), width=1.95)
+    add_cyl("KentonganRope", (-1.18, -0.78, 2.48), 0.012, 0.58, mat_bamboo)
+    add_cyl("KentonganBody", (-1.18, -0.78, 1.98), 0.095, 0.62, mat_bamboo)
+    add_box("KentonganSlit", (-1.18, -0.87, 1.98), (0.032, 0.04, 0.36), mat_asphalt)
+
+    add_cyl("BulbCord", (0.42, -0.18, 2.48), 0.01, 0.56, mat_asphalt)
+    bpy.ops.mesh.primitive_cone_add(vertices=20, radius1=0.22, radius2=0.06, depth=0.18, location=(0.42, -0.18, 2.18))
+    bpy.context.active_object.data.materials.append(mat_shade)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.048, location=(0.42, -0.18, 2.18))
+    bpy.context.active_object.data.materials.append(mat_bulb)
+    add_point_light((0.42, -0.18, 2.00), energy=150.0, color=(1.0, 0.85, 0.55), radius=0.22)
+
+    add_box("TableTop", (0.0, -0.15, 0.72), (1.06, 0.62, 0.055), mat_wood, bevel=0.01)
+    for lx in (-0.45, 0.45):
+        for ly in (-0.40, 0.10):
+            add_box("TableLeg", (lx, ly, 0.49), (0.06, 0.06, 0.44), mat_wood)
+    add_cyl("Mug1", (-0.28, -0.22, 0.81), 0.05, 0.11, mat_mug)
+    add_cyl("Mug2", (0.14, -0.08, 0.81), 0.05, 0.11, mat_mug)
+    add_cyl("Thermos", (-0.08, 0.02, 0.89), 0.075, 0.28, mat_thermos)
+    add_box("CigPack", (0.30, -0.24, 0.77), (0.09, 0.06, 0.03), mat_red)
+    add_cyl("Ashtray", (0.34, -0.06, 0.765), 0.065, 0.03, mat_zinc)
+    add_cyl("KerupukJar", (0.02, -0.22, 0.87), 0.095, 0.22, mat_jar)
+    add_cyl("KerupukFill", (0.02, -0.22, 0.84), 0.075, 0.15, mat_kerupuk)
+    add_cyl("Flashlight", (-0.36, 0.02, 0.77), 0.028, 0.19, mat_asphalt, rot=(0, math.pi * 0.5, 0.4))
+
+    add_box("Sandal1", (-0.35, -1.24, 0.185), (0.12, 0.26, 0.025), mat_sandal, rot=(0, 0, 0.35))
+    add_box("Sandal2", (-0.18, -1.28, 0.185), (0.12, 0.26, 0.025), mat_sandal, rot=(0, 0, -0.22))
+    add_box("Sandal3", (0.32, -1.26, 0.185), (0.12, 0.26, 0.025), mat_red, rot=(0, 0, 0.18))
+
+    scatter_grass_fur_tufts([(-2.0, -0.8, 0.0), (-2.1, 0.2, 0.0), (2.0, -0.6, 0.0), (2.1, 0.4, 0.0), (-1.9, 1.4, 0.0), (1.9, 1.5, 0.0)], mat_leaf, height=0.18, count_per_cluster=6, seed=11)
+
+    # Rich v2.2 background: neighbor houses + banana/tropical trees + hills + crescent moon & clouds
+    add_village_house((-4.4, 5.8, 0.0), width=3.2, depth=2.6, height=2.3, wall_mat=mat_plaster, roof_mat=mat_roof_tile, win_mat=mat_win, rot_z=0.18)
+    add_village_house((4.6, 6.2, 0.0), width=3.4, depth=2.6, height=2.4, wall_mat=mat_plaster, roof_mat=mat_roof_tile, win_mat=mat_win, rot_z=-0.20)
+    add_banana_tree((-2.6, 2.5, 0.0), scale=1.15, mat_trunk=mat_wood, mat_leaf=mat_leaf)
+    add_banana_tree((2.6, 2.6, 0.0), scale=1.08, mat_trunk=mat_wood, mat_leaf=mat_leaf)
+    add_tropical_tree_instanced((-3.2, 4.2, 0.0), scale=1.28, mat_trunk=mat_wood, mat_leaf=mat_leaf)
+    add_tropical_tree_instanced((3.1, 4.4, 0.0), scale=1.22, mat_trunk=mat_wood, mat_leaf=mat_leaf)
+    add_tropical_tree_instanced((0.2, 5.6, 0.0), scale=1.35, mat_trunk=mat_wood, mat_leaf=mat_leaf)
+    add_hill_silhouettes(y_dist=12.8, mat_hill=mat_hill)
+    add_crescent_moon_and_clouds(moon_loc=(1.9, 13.5, 5.8), radius=0.68, cloud_y=12.8)
+
+    add_sprite("BangJago", "bang_jago_pose.png", (-0.68, 0.15, 0.28), height=1.68)
+    add_sprite("Doel", "doel_coffee.png", (0.68, 0.22, 0.28), height=1.64)
+
+    add_sun_moon(energy=0.85)
+    add_point_light((-0.2, -3.0, 2.1), energy=60.0, color=(0.82, 0.88, 1.0), radius=0.95)
+    add_camera((0.0, -5.25, 1.72), (0.0, 0.18, 1.38), lens=32.0, fstop=2.6)
+    render_to("s01_pos_ronda.png")
+
+
+def build_s02_jalan_desa_ratna_v22() -> None:
+    reset_scene()
+    setup_render(samples=48, adaptive_threshold=0.018)
+    setup_world(horizon=(0.05, 0.08, 0.20, 1.0), zenith=(0.014, 0.022, 0.085, 1.0), strength=0.62)
+
+    mat_road = make_pbr_mat("AsphaltDryS02", (0.09, 0.10, 0.12, 1.0), roughness=0.84, bump_scale=24.0, bump_strength=0.20, noise_mix=0.26, tex_pattern="asphalt")
+    mat_puddle_overlay = make_organic_puddle_overlay_mat("OrganicPuddleS02V22")
+    mat_wall = make_pbr_mat("Wall", (0.68, 0.62, 0.54, 1.0), roughness=0.85, bump_scale=14.0, bump_strength=0.18, tex_pattern="plaster")
+    mat_roof = make_pbr_mat("TileRoof", (0.48, 0.18, 0.12, 1.0), roughness=0.68, bump_scale=18.0, bump_strength=0.20)
+    mat_win = make_pbr_mat("WarmWin", (1.0, 0.82, 0.45, 1.0), roughness=0.3, emission=(1.0, 0.78, 0.42, 1.0), emission_strength=3.6)
+    mat_wood = make_pbr_mat("Wood", (0.34, 0.22, 0.12, 1.0), roughness=0.70, bump_scale=12.0, bump_strength=0.20, tex_pattern="wood")
+    mat_bamboo = make_pbr_mat("Bamboo", (0.58, 0.48, 0.24, 1.0), roughness=0.58, bump_scale=16.0, bump_strength=0.14, tex_pattern="wood")
+    mat_leaf = make_pbr_mat("Leaf", (0.08, 0.26, 0.11, 1.0), roughness=0.66, bump_scale=18.0, bump_strength=0.12)
+    mat_hill = make_pbr_mat("HillDark", (0.04, 0.06, 0.11, 1.0), roughness=0.95)
+    mat_motor = make_pbr_mat("MotorBody", (0.66, 0.12, 0.14, 1.0), roughness=0.22, metallic=0.55, coat=1.0, coat_roughness=0.05)
+    mat_chrome = make_pbr_mat("Chrome", (0.82, 0.84, 0.86, 1.0), roughness=0.14, metallic=0.92)
+    mat_tire = make_pbr_mat("Tire", (0.06, 0.06, 0.07, 1.0), roughness=0.82)
+    mat_glass = make_pbr_mat("LampGlass", (1.0, 0.94, 0.78, 1.0), roughness=0.08, ior=1.5, emission=(1.0, 0.92, 0.68, 1.0), emission_strength=5.8)
+
+    add_box("Road", (0, 0, -0.05), (16, 28, 0.1), mat_road)
+    # 3 small organic puddles (NOT flooding entire asphalt width!)
+    for idx, (px, py, scx, scy) in enumerate(((-1.05, -1.78, 1.35, 0.85), (0.98, -1.35, 1.25, 0.78), (0.18, 1.05, 1.08, 0.65))):
+        bpy.ops.mesh.primitive_plane_add(size=1.0, location=(px, py, 0.004))
+        pud = bpy.context.active_object
+        pud.name = f"SmallPuddle_{idx}"
+        pud.scale = (scx, scy, 1.0)
+        pud.data.materials.append(mat_puddle_overlay)
+
+    mx, my = -0.32, -0.35
+    add_box("MotorFrame", (mx, my, 0.56), (1.28, 0.36, 0.34), mat_motor, bevel=0.04)
+    add_box("MotorFront", (mx - 0.50, my, 0.88), (0.28, 0.34, 0.64), mat_motor, rot=(0, 0.18, 0), bevel=0.03)
+    add_box("MotorSeat", (mx + 0.12, my, 0.76), (0.64, 0.32, 0.12), mat_tire, bevel=0.03)
+    for wx in (mx - 0.56, mx + 0.56):
+        bpy.ops.mesh.primitive_torus_add(major_radius=0.26, minor_radius=0.065, location=(wx, my, 0.32), rotation=(math.pi * 0.5, 0, 0))
+        bpy.context.active_object.data.materials.append(mat_tire)
+        add_cyl("Rim", (wx, my, 0.32), 0.19, 0.06, mat_chrome, rot=(math.pi * 0.5, 0, 0))
+    add_cyl("Handlebar", (mx - 0.44, my, 1.18), 0.025, 0.66, mat_chrome, rot=(math.pi * 0.5, 0, 0))
+    for sy in (-0.30, 0.30):
+        add_cyl("MirrorStem", (mx - 0.44, my + sy, 1.29), 0.012, 0.22, mat_chrome)
+        add_box("MirrorHead", (mx - 0.44, my + sy, 1.40), (0.04, 0.13, 0.09), mat_chrome)
+    add_cyl("Exhaust", (mx + 0.35, my - 0.22, 0.34), 0.048, 0.92, mat_chrome, rot=(0, math.pi * 0.5 - 0.08, 0))
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.095, location=(mx - 0.62, my, 0.96))
+    bpy.context.active_object.data.materials.append(mat_glass)
+    add_point_light((mx - 0.92, my - 0.15, 0.94), energy=95.0, color=(1.0, 0.90, 0.66), radius=0.16)
+    add_light_cone((mx - 1.85, my, 0.72), rot=(0, 1.38, 0), r1=0.08, r2=0.95, depth=2.3, opacity=0.015)
+
+    rx, ry = mx + 0.58, my
+    for z_tier in (0.78, 1.08):
+        add_box("RackFloor", (rx, ry, z_tier), (0.62, 0.62, 0.04), mat_wood)
+        for sx in (-0.28, 0.28):
+            add_box("RackSlat", (rx + sx, ry, z_tier + 0.10), (0.04, 0.62, 0.14), mat_wood)
+    veg_mats = [
+        make_pbr_mat("Spinach", (0.14, 0.56, 0.18, 1.0), roughness=0.72),
+        make_pbr_mat("Carrot", (0.94, 0.38, 0.08, 1.0), roughness=0.66),
+        make_pbr_mat("Cabbage", (0.78, 0.88, 0.64, 1.0), roughness=0.68),
+        make_pbr_mat("Tomato", (0.86, 0.12, 0.10, 1.0), roughness=0.35, coat=0.6, coat_roughness=0.08),
+        make_pbr_mat("Bag", (0.92, 0.88, 0.24, 1.0), roughness=0.45),
+    ]
+    for i, vm in enumerate(veg_mats):
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=0.12, location=(rx - 0.18 + (i % 3) * 0.18, ry - 0.14 + (i // 3) * 0.24, 0.90 if i < 3 else 1.20))
+        bpy.context.active_object.data.materials.append(vm)
+
+    # Rich row of village houses + lush trees + dark hills on rear horizon
+    add_village_house((-3.4, 4.6, 0.0), wall_mat=mat_wall, roof_mat=mat_roof, win_mat=mat_win, rot_z=0.12)
+    add_village_house((0.2, 7.6, 0.0), width=3.0, depth=2.4, height=2.2, wall_mat=mat_wall, roof_mat=mat_roof, win_mat=mat_win)
+    add_village_house((3.4, 5.2, 0.0), wall_mat=mat_wall, roof_mat=mat_roof, win_mat=mat_win, rot_z=-0.12)
+    add_hill_silhouettes(y_dist=13.0, mat_hill=mat_hill)
+
+    base_post = add_cyl("_BaseFencePost", (0, 0, -50), 0.045, 1.1, mat_bamboo)
+    for fx in range(-5, 6):
+        create_linked_instance(base_post, f"FencePost_{fx}", (fx * 0.85, 2.5, 0.55))
+    bpy.data.objects.remove(base_post, do_unlink=True)
+    add_box("FenceRail1", (0, 2.5, 0.85), (9.0, 0.05, 0.06), mat_bamboo)
+    add_box("FenceRail2", (0, 2.5, 0.42), (9.0, 0.05, 0.06), mat_bamboo)
+
+    # Softened streetlight cone + bulb inside deeper shade + catenary cable
+    add_streetlight_v22(-2.5, 2.2, mat_chrome, mat_glass, energy=160.0, include_cone=True, cone_opacity=0.012)
+    add_catenary_cable((-2.5, 2.2, 4.68), (3.8, 2.4, 4.68), sag=0.45, mat=mat_tire)
+
+    grass_pts = [(-2.4, y, 0.0) for y in (-2.5, -1.2, 0.0, 1.2, 2.4)] + [(2.4, y, 0.0) for y in (-2.2, -0.8, 0.6, 1.8)]
+    scatter_grass_fur_tufts(grass_pts, mat_leaf, height=0.20, count_per_cluster=6, seed=22)
+
+    add_tropical_tree_instanced((-3.8, 2.6, 0.0), scale=1.15, mat_trunk=mat_wood, mat_leaf=mat_leaf)
+    add_tropical_tree_instanced((3.5, 2.8, 0.0), scale=1.22, mat_trunk=mat_wood, mat_leaf=mat_leaf)
+    add_tropical_tree_instanced((-1.8, 6.2, 0.0), scale=1.28, mat_trunk=mat_wood, mat_leaf=mat_leaf)
+    add_tropical_tree_instanced((2.2, 6.6, 0.0), scale=1.18, mat_trunk=mat_wood, mat_leaf=mat_leaf)
+    add_potted_plant_leafy((1.9, 1.8, 0.0), mat_roof, mat_leaf, scale=0.95)
+
+    add_sprite("MbakRatna", "mbak_ratna.png", (0.35, -0.05, 0.0), height=1.64)
+    add_sprite("Doel", "doel_coffee.png", (1.35, 0.55, 0.0), height=1.62)
+    add_sprite("BangJagoPanik", "bang_jago_panik.png", (-1.52, 0.85, 0.0), height=1.64)
+
+    add_sun_moon(energy=0.8)
+    add_camera((0.0, -5.8, 1.68), (0.0, 0.15, 1.15), lens=32.0, fstop=2.5)
+    render_to("s02_jalan_desa_ratna.png")
+
+
+def build_s03_rumah_pak_rt_v22() -> None:
+    reset_scene()
+    setup_render(samples=48, adaptive_threshold=0.016)
+    setup_world(horizon=(0.04, 0.06, 0.16, 1.0), zenith=(0.01, 0.018, 0.065, 1.0), strength=0.45)
+
+    mat_terracotta = make_pbr_mat("TerracottaGloss", (0.58, 0.19, 0.12, 1.0), roughness=0.16, coat=1.0, coat_roughness=0.05, bump_scale=24.0, bump_strength=0.07, tex_pattern="terracotta")
+    mat_plaster = make_pbr_mat("CreamPlaster", (0.82, 0.75, 0.62, 1.0), roughness=0.85, bump_scale=16.0, bump_strength=0.16, tex_pattern="plaster")
+    mat_brick = make_pbr_mat("ExposedBrick", (0.48, 0.20, 0.14, 1.0), roughness=0.88, bump_scale=24.0, bump_strength=0.28)
+    mat_wood = make_pbr_mat("WoodDark", (0.30, 0.18, 0.09, 1.0), roughness=0.70, bump_scale=12.0, bump_strength=0.20, tex_pattern="wood")
+    mat_ceiling = make_pbr_mat("CeilingCreamWood", (0.68, 0.56, 0.42, 1.0), roughness=0.78, bump_scale=10.0, bump_strength=0.12, tex_pattern="wood")
+    mat_leaf = make_pbr_mat("Fern", (0.10, 0.36, 0.14, 1.0), roughness=0.62)
+    mat_mug = make_pbr_mat("MugCeramic", (0.92, 0.88, 0.80, 1.0), roughness=0.16, coat=1.0, coat_roughness=0.05)
+    mat_jar = make_pbr_mat("CookieJar", (0.82, 0.90, 0.95, 1.0), roughness=0.12, ior=1.5, transmission=0.6)
+    mat_mat = make_pbr_mat("DoormatCoir", (0.42, 0.28, 0.16, 1.0), roughness=0.92)
+    mat_iron = make_pbr_mat("Iron", (0.14, 0.15, 0.17, 1.0), roughness=0.42, metallic=0.8)
+    mat_bulb = make_pbr_mat("CeilingBulb", (1.0, 0.90, 0.66, 1.0), roughness=0.15, emission=(1.0, 0.86, 0.55, 1.0), emission_strength=6.2)
+    mat_night_win = make_pbr_mat("NightSkyWindow", (0.04, 0.07, 0.20, 1.0), roughness=0.9, emission=(0.045, 0.08, 0.24, 1.0), emission_strength=1.15)
+    mat_night_tree = make_pbr_mat("NightTreeSil", (0.015, 0.03, 0.06, 1.0), roughness=0.95)
+
+    add_box("TerracottaFloor", (0, -1.8, -0.05), (10.5, 12.0, 0.1), mat_terracotta)
+    add_box("CeilingFull", (0, -1.8, 3.62), (10.5, 12.0, 0.12), mat_ceiling)
+    for by in (-3.2, -1.4, 0.4, 2.0):
+        add_box(f"CeilingBeam_{by}", (0, by, 3.48), (10.0, 0.18, 0.20), mat_wood, bevel=0.01)
+
+    add_box("BackWall", (0, 2.2, 1.8), (10.0, 0.2, 3.8), mat_plaster)
+    add_box("BrickLower", (0, 2.08, 0.42), (10.0, 0.06, 0.84), mat_brick)
+    add_box("LeftWall", (-3.8, -1.8, 1.8), (0.2, 12.0, 3.8), mat_plaster)
+    add_box("RightWall", (3.8, -1.8, 1.8), (0.2, 12.0, 3.8), mat_plaster)
+
+    # Door + doormat
+    add_box("Door", (0.0, 2.08, 1.15), (1.1, 0.08, 2.3), mat_wood, bevel=0.015)
+    add_box("Doormat", (0.0, 1.55, 0.015), (0.98, 0.56, 0.03), mat_mat, bevel=0.008)
+    add_doormat_fibers(0.0, 1.55, 0.025, 0.94, 0.52, mat_mat, count=64, seed=33)
+
+    # Barred window with night exterior indigo backdrop & tree silhouettes behind glass
+    add_box("WinFrameOuter", (-1.85, 2.08, 1.65), (1.18, 0.10, 1.18), mat_wood)
+    add_box("WinNightSky", (-1.85, 2.055, 1.65), (1.00, 0.02, 1.00), mat_night_win)
+    add_cyl("WinMoonDot", (-1.62, 2.042, 1.92), 0.08, 0.015, make_pbr_mat("WinMoonGlow", (0.96, 0.94, 0.82, 1.0), emission=(0.96, 0.94, 0.82, 1.0), emission_strength=3.2), rot=(math.pi * 0.5, 0, 0))
+    # Tree silhouettes visible outside window
+    add_cyl("WinTreeTrunk1", (-2.12, 2.038, 1.48), 0.032, 0.65, mat_night_tree)
+    add_cyl("WinTreeTop1", (-2.12, 2.038, 1.72), 0.22, 0.02, mat_night_tree, rot=(math.pi * 0.5, 0, 0))
+    add_cyl("WinTreeTop2", (-1.94, 2.038, 1.58), 0.18, 0.02, mat_night_tree, rot=(math.pi * 0.5, 0, 0))
+    for bx in (-2.15, -1.85, -1.55):
+        add_cyl("Bar", (bx, 2.00, 1.65), 0.016, 1.05, mat_iron)
+
+    # v2.2 textured wall set dressing (ALL positioned well inside camera frame, ZERO right-edge clipping!)
+    add_sign_plane("PlaqueKetuaRT", "sign_ketua_rt.png", (0.0, 2.00, 2.58), width=1.28)
+    add_sign_plane("PhotoFrameRT", "photo_frame_rt.png", (0.98, 2.04, 1.78), width=0.52)
+    add_alpha_graphic_plane("WallClockRT", "clock_face.png", (1.68, 2.04, 2.24), width=0.38)
+    add_sign_plane("WallCalendarRT", "calendar_wall.png", (1.68, 2.04, 1.48), width=0.42)
+
+    # Physical ceiling lamp fixture
+    add_cyl("CeilingLampStem", (0.0, -0.2, 3.36), 0.02, 0.42, mat_iron)
+    bpy.ops.mesh.primitive_cone_add(vertices=20, radius1=0.28, radius2=0.08, depth=0.14, location=(0.0, -0.2, 3.12))
+    bpy.context.active_object.data.materials.append(mat_iron)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.072, location=(0.0, -0.2, 3.08))
+    bpy.context.active_object.data.materials.append(mat_bulb)
+
+    # Table & chairs grounded on z = 0.0
+    add_box("TableTop", (0.0, -0.25, 0.72), (1.36, 0.78, 0.06), mat_wood, bevel=0.015)
+    for lx in (-0.60, 0.60):
+        for ly in (-0.56, 0.06):
+            add_box("TableLeg", (lx, ly, 0.345), (0.075, 0.075, 0.69), mat_wood)
+    for cx in (-1.02, 1.02):
+        add_box("ChairSeat", (cx, -0.25, 0.44), (0.48, 0.46, 0.05), mat_wood)
+        for dx in (-0.20, 0.20):
+            for dy in (-0.19, 0.19):
+                add_box("ChairLeg", (cx + dx, -0.25 + dy, 0.21), (0.05, 0.05, 0.42), mat_wood)
+        add_box("ChairBack", (cx + (-0.22 if cx < 0 else 0.22), -0.25, 0.76), (0.05, 0.46, 0.62), mat_wood)
+
+    add_cyl("CookieJar", (-0.28, -0.22, 0.86), 0.10, 0.22, mat_jar)
+    add_cyl("Ashtray", (0.05, -0.35, 0.77), 0.07, 0.035, mat_iron)
+    add_cyl("Mug1", (0.28, -0.18, 0.805), 0.05, 0.11, mat_mug)
+    add_cyl("Mug2", (-0.08, -0.12, 0.805), 0.05, 0.11, mat_mug)
+
+    # Neat leafy potted plants (replaces weird green polyhedral object near right chair!)
+    add_potted_plant_leafy((1.15, 0.62, 0.0), mat_brick, mat_leaf, scale=0.88)
+    for fx in (-2.25, 2.35):
+        add_potted_plant_leafy((fx, 1.35, 0.0), mat_brick, mat_leaf, scale=1.08)
+
+    add_sprite("BangJago", "bang_jago_panik.png", (-1.52, 0.85, 0.0), height=1.64)
+    add_sprite("PakRT", "pak_rt.png", (0.0, 1.05, 0.0), height=1.68)
+    add_sprite("Doel", "doel_coffee.png", (1.52, 0.85, 0.0), height=1.62)
+
+    add_point_light((0.0, -0.2, 2.85), energy=210.0, color=(1.0, 0.88, 0.68), radius=0.38)
+    add_point_light((-1.6, -2.0, 2.2), energy=90.0, color=(0.90, 0.94, 1.0), radius=0.55)
+    add_point_light((1.6, -1.8, 2.0), energy=65.0, color=(1.0, 0.90, 0.78), radius=0.5)
+    add_camera((0.0, -5.95, 1.72), (0.0, 0.55, 1.30), lens=31.0, fstop=2.8)
+    render_to("s03_rumah_pak_rt.png")
+
+
+def build_s04_jalan_desa_pulang_v22() -> None:
+    reset_scene()
+    setup_render(samples=48, adaptive_threshold=0.018)
+    setup_world(horizon=(0.06, 0.09, 0.24, 1.0), zenith=(0.015, 0.025, 0.10, 1.0), strength=0.68)
+
+    mat_road = make_pbr_mat("AsphaltDryS04", (0.09, 0.10, 0.12, 1.0), roughness=0.84, bump_scale=24.0, bump_strength=0.20, noise_mix=0.26, tex_pattern="asphalt")
+    mat_puddle_overlay = make_organic_puddle_overlay_mat("OrganicPuddleS04V22")
+    mat_wall = make_pbr_mat("Wall", (0.64, 0.60, 0.54, 1.0), roughness=0.85, bump_scale=14.0, bump_strength=0.18, tex_pattern="plaster")
+    mat_white = make_pbr_mat("GapuraWhite", (0.88, 0.86, 0.80, 1.0), roughness=0.72)
+    mat_roof = make_pbr_mat("Roof", (0.44, 0.18, 0.13, 1.0), roughness=0.68, bump_scale=18.0, bump_strength=0.20)
+    mat_win = make_pbr_mat("Win", (1.0, 0.84, 0.48, 1.0), roughness=0.3, emission=(1.0, 0.80, 0.44, 1.0), emission_strength=3.8)
+    mat_pole = make_pbr_mat("Pole", (0.32, 0.34, 0.38, 1.0), roughness=0.45, metallic=0.75)
+    mat_wood = make_pbr_mat("Wood", (0.32, 0.20, 0.11, 1.0), roughness=0.70, bump_scale=12.0, bump_strength=0.20, tex_pattern="wood")
+    mat_leaf = make_pbr_mat("Leaf", (0.08, 0.26, 0.11, 1.0), roughness=0.68, bump_scale=18.0, bump_strength=0.12)
+    mat_hill = make_pbr_mat("HillDark", (0.04, 0.06, 0.12, 1.0), roughness=0.95)
+    mat_bulb = make_pbr_mat("StreetBulbV22", (1.0, 0.92, 0.66, 1.0), roughness=0.12, emission=(1.0, 0.86, 0.54, 1.0), emission_strength=5.2)
+
+    add_box("Road", (0, 2, -0.05), (16, 30, 0.1), mat_road)
+    for idx, (px, py, scx, scy) in enumerate(((-0.75, -1.25, 1.85, 1.15), (0.85, 2.15, 2.0, 1.25))):
+        bpy.ops.mesh.primitive_plane_add(size=1.0, location=(px, py, 0.004))
+        p = bpy.context.active_object
+        p.name = f"OrganicPuddle_{idx}"
+        p.scale = (scx, scy, 1.0)
+        p.data.materials.append(mat_puddle_overlay)
+
+    # Crescent moon + thin soft night clouds + dark hills
+    add_crescent_moon_and_clouds(moon_loc=(1.9, 15.8, 6.0), radius=0.70, cloud_y=14.8)
+    add_hill_silhouettes(y_dist=14.2, mat_hill=mat_hill)
+
+    # Fixed streetlights (bulb 100% INSIDE deeper hood, NO floating white ball, NO diagonal cone!)
+    p_left = add_streetlight_v22(-2.4, 1.2, mat_pole, mat_bulb, energy=155.0, include_cone=False)
+    p_right = add_streetlight_v22(2.4, 5.2, mat_pole, mat_bulb, energy=155.0, include_cone=False)
+    # Natural curved catenary cable between the two poles
+    add_catenary_cable((-2.4, 1.2, 4.72), (2.4, 5.2, 4.72), sag=0.62, mat=mat_pole, segments=18)
+
+    # Center village gate (gapura) + rich houses with warm windows + layered trees
+    add_village_gate_gapura(y_pos=8.6, mat_wall=mat_wall, mat_roof=mat_roof, mat_white=mat_white)
+    add_village_house((-4.4, 4.5, 0.0), wall_mat=mat_wall, roof_mat=mat_roof, win_mat=mat_win, rot_z=0.18)
+    add_village_house((4.4, 4.2, 0.0), wall_mat=mat_wall, roof_mat=mat_roof, win_mat=mat_win, rot_z=-0.18)
+    add_village_house((-3.2, 11.2, 0.0), width=3.0, depth=2.5, height=2.2, wall_mat=mat_wall, roof_mat=mat_roof, win_mat=mat_win, rot_z=0.08)
+    add_village_house((2.8, 11.6, 0.0), width=3.2, depth=2.5, height=2.3, wall_mat=mat_wall, roof_mat=mat_roof, win_mat=mat_win, rot_z=-0.10)
+
+    grass_pts = [(-2.5, y, 0.0) for y in (-2.5, -1.0, 0.5, 2.0, 3.5)] + [(2.5, y, 0.0) for y in (-2.2, -0.5, 1.0, 2.5, 4.0)]
+    scatter_grass_fur_tufts(grass_pts, mat_leaf, height=0.22, count_per_cluster=6, seed=44)
+
+    add_tropical_tree_instanced((-3.8, 1.2, 0.0), scale=1.2, mat_trunk=mat_wood, mat_leaf=mat_leaf)
+    add_tropical_tree_instanced((3.8, 1.8, 0.0), scale=1.18, mat_trunk=mat_wood, mat_leaf=mat_leaf)
+    add_tropical_tree_instanced((-4.8, 8.8, 0.0), scale=1.35, mat_trunk=mat_wood, mat_leaf=mat_leaf)
+    add_tropical_tree_instanced((4.8, 9.0, 0.0), scale=1.32, mat_trunk=mat_wood, mat_leaf=mat_leaf)
+    add_banana_tree((-3.2, 7.6, 0.0), scale=1.05, mat_trunk=mat_wood, mat_leaf=mat_leaf)
+    add_banana_tree((3.2, 7.8, 0.0), scale=1.05, mat_trunk=mat_wood, mat_leaf=mat_leaf)
+    add_cyl("TrashBin", (-2.2, -0.4, 0.36), 0.24, 0.72, mat_pole)
+
+    add_sprite("BangJago", "bang_jago_pose.png", (-0.68, 0.45, 0.0), height=1.66)
+    add_sprite("Doel", "doel_coffee.png", (0.68, 0.72, 0.0), height=1.62)
+
+    add_sun_moon(energy=0.9)
+    add_camera((0.0, -5.85, 1.65), (0.0, 0.58, 1.25), lens=30.0, fstop=2.4)
+    render_to("s04_jalan_desa_pulang.png")
+
+
+def main_v22() -> None:
+    register_tech_verification()
+    build_s01_pos_ronda_v22()
+    build_s02_jalan_desa_ratna_v22()
+    build_s03_rumah_pak_rt_v22()
+    build_s04_jalan_desa_pulang_v22()
+    print("=== v2.2 RICH BACKGROUND & DETAIL FIX COMPLETE ===")
+
+
+if __name__ == "__main__":
+    main_v22()
