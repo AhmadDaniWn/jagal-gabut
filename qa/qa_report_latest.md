@@ -1,13 +1,13 @@
-# QA Report - Jagal Gabut v2.1 (10 Cinematic Techniques)
+# QA Report - Jagal Gabut v2.2 (Rich Background & Detail Fix)
 
 - Total renders: 4
 
 | Render | Size | Luma (Mean) | Contrast (Std) | Noise (HF Est) |
 | --- | --- | --- | --- | --- |
-| `s01_pos_ronda.png` | 1103 KB | 68.63 | 61.13 | 0.636 |
-| `s02_jalan_desa_ratna.png` | 1067 KB | 43.19 | 44.19 | 0.530 |
-| `s03_rumah_pak_rt.png` | 1061 KB | 136.03 | 43.54 | 0.607 |
-| `s04_jalan_desa_pulang.png` | 1002 KB | 41.39 | 28.24 | 0.503 |
+| `s01_pos_ronda.png` | 1131 KB | 70.08 | 59.42 | 0.662 |
+| `s02_jalan_desa_ratna.png` | 1087 KB | 49.63 | 44.43 | 0.555 |
+| `s03_rumah_pak_rt.png` | 1094 KB | 132.80 | 45.14 | 0.609 |
+| `s04_jalan_desa_pulang.png` | 1034 KB | 38.05 | 29.87 | 0.528 |
 
 ## Verifikasi 10 Teknik Grafis Sinematik
 
