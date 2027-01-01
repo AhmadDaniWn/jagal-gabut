@@ -757,3 +757,232 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+# === v2.2 Rich Background & Detail Graphic Textures ===
+def build_sign_ketua_rt() -> None:
+    W, H = 1600, 560
+    img, d = new_canvas(W, H)
+    SW, SH = W * SS, H * SS
+    rng = np.random.default_rng(101)
+    y, x = np.mgrid[0:SH, 0:SW]
+    grain = np.sin(y * 0.045 + np.sin(x * 0.012) * 2.0) * 14.0 + rng.normal(0.0, 3.5, (SH, SW))
+    wood = np.zeros((SH, SW, 4), dtype=np.uint8)
+    wood[:, :, 0] = np.clip(92 + grain, 44, 132).astype(np.uint8)
+    wood[:, :, 1] = np.clip(56 + grain * 0.7, 26, 90).astype(np.uint8)
+    wood[:, :, 2] = np.clip(30 + grain * 0.45, 14, 52).astype(np.uint8)
+    wood[:, :, 3] = 255
+    img.paste(Image.fromarray(wood, "RGBA"), (0, 0))
+    d = ImageDraw.Draw(img, "RGBA")
+    d.rectangle((0, 0, SW - 1, SH - 1), outline=OUTLINE, width=sc(16))
+    pad = 50
+    d.rounded_rectangle(box(pad, pad, W - pad, H - pad), radius=sc(18), fill=(18, 46, 36, 255), outline=(238, 198, 112, 255), width=sc(10))
+    d.rectangle(box(pad + 30, pad + 30, W - pad - 30, pad + 52), fill=(198, 46, 42, 255))
+    d.rectangle(box(pad + 30, pad + 52, W - pad - 30, pad + 68), fill=(246, 242, 232, 255))
+    for nx, ny in ((26, 26), (W - 26, 26), (26, H - 26), (W - 26, H - 26)):
+        d.ellipse(box(nx - 14, ny - 14, nx + 14, ny + 14), fill=(186, 158, 102, 255), outline=OUTLINE, width=sc(4))
+    font_big = load_font(sc(150), bold=True)
+    font_sub = load_font(sc(86), bold=True)
+    for text, font, cy, fill in (("KETUA RT 03", font_big, 224, (255, 244, 210, 255)), ("DESA SUKAMAJU", font_sub, 384, (255, 255, 255, 255))):
+        bb = d.textbbox((0, 0), text, font=font)
+        tw, th = bb[2] - bb[0], bb[3] - bb[1]
+        tx, ty = (SW - tw) // 2, sc(cy) - th // 2 - bb[1]
+        d.text((tx + sc(5), ty + sc(6)), text, font=font, fill=(6, 12, 10, 220))
+        d.text((tx, ty), text, font=font, fill=fill)
+    finalize(img, OUT_DIR / "sign_ketua_rt.png", w=W, h=H)
+
+
+def build_clock_face() -> None:
+    W, H = 1024, 1024
+    img, d = new_canvas(W, H)
+    cx, cy = W // 2, H // 2
+    r_outer = 478
+    # Dark wood bezel ring
+    d.ellipse(box(cx - r_outer, cy - r_outer, cx + r_outer, cy + r_outer), fill=(72, 42, 22, 255), outline=OUTLINE, width=sc(12))
+    r_face = 422
+    d.ellipse(box(cx - r_face, cy - r_face, cx + r_face, cy + r_face), fill=(250, 248, 242, 255), outline=(196, 162, 92, 255), width=sc(10))
+    # Minute & hour ticks
+    for m in range(60):
+        ang = math.radians(m * 6 - 90)
+        is_hr = (m % 5 == 0)
+        r0 = 362 if is_hr else 386
+        r1 = 406
+        w = sc(10 if is_hr else 4)
+        col = (24, 24, 30, 255) if is_hr else (120, 120, 128, 255)
+        x0, y0 = cx + math.cos(ang) * r0, cy + math.sin(ang) * r0
+        x1, y1 = cx + math.cos(ang) * r1, cy + math.sin(ang) * r1
+        d.line(pts([(x0, y0), (x1, y1)]), fill=col, width=w)
+    # Crisp numerals 1-12
+    font_num = load_font(sc(76), bold=True)
+    for h in range(1, 13):
+        ang = math.radians(h * 30 - 90)
+        nx = cx + math.cos(ang) * 306
+        ny = cy + math.sin(ang) * 306
+        txt = str(h)
+        bb = d.textbbox((0, 0), txt, font=font_num)
+        tw, th = bb[2] - bb[0], bb[3] - bb[1]
+        d.text((sc(nx) - tw // 2, sc(ny) - th // 2 - bb[1]), txt, font=font_num, fill=(20, 22, 28, 255))
+    # Subtle brand text
+    font_sm = load_font(sc(28), bold=True)
+    bt = "SUKAMAJU"
+    bb = d.textbbox((0, 0), bt, font=font_sm)
+    d.text((sc(cx) - (bb[2] - bb[0]) // 2, sc(cy - 120) - bb[1]), bt, font=font_sm, fill=(130, 120, 108, 255))
+    # Clock hands set to 22:15 (night watch!)
+    ang_hr = math.radians((10 + 15 / 60.0) * 30 - 90)
+    ang_min = math.radians(15 * 6 - 90)
+    ang_sec = math.radians(42 * 6 - 90)
+    d.line(pts([(cx, cy), (cx + math.cos(ang_hr) * 205, cy + math.sin(ang_hr) * 205)]), fill=(18, 20, 26, 255), width=sc(24))
+    d.line(pts([(cx, cy), (cx + math.cos(ang_min) * 290, cy + math.sin(ang_min) * 290)]), fill=(18, 20, 26, 255), width=sc(16))
+    d.line(pts([(cx - math.cos(ang_sec) * 58, cy - math.sin(ang_sec) * 58), (cx + math.cos(ang_sec) * 330, cy + math.sin(ang_sec) * 330)]), fill=(198, 42, 38, 255), width=sc(7))
+    d.ellipse(box(cx - 24, cy - 24, cx + 24, cy + 24), fill=(214, 174, 86, 255), outline=OUTLINE, width=sc(5))
+    finalize(img, OUT_DIR / "clock_face.png", w=W, h=H)
+
+
+def build_calendar_wall() -> None:
+    W, H = 1024, 1360
+    img, d = new_canvas(W, H)
+    # Crisp white paper base
+    d.rounded_rectangle(box(14, 14, W - 14, H - 14), radius=sc(24), fill=(250, 248, 242, 255), outline=OUTLINE, width=sc(12))
+    # Red header banner
+    d.rounded_rectangle(box(14, 14, W - 14, 310), radius=sc(24), fill=(192, 38, 36, 255), outline=OUTLINE, width=sc(12))
+    d.rectangle(box(20, 220, W - 20, 310), fill=(192, 38, 36, 255))
+    # Hanging metal ring hole
+    d.ellipse(box(W // 2 - 26, 40, W // 2 + 26, 92), fill=(246, 242, 232, 255), outline=OUTLINE, width=sc(6))
+    font_hdr = load_font(sc(96), bold=True)
+    hdr = "JANUARI 2027"
+    bb = d.textbbox((0, 0), hdr, font=font_hdr)
+    d.text(((W * SS - (bb[2] - bb[0])) // 2, sc(142) - bb[1]), hdr, font=font_hdr, fill=(255, 252, 244, 255))
+    # Sub-strip
+    d.rectangle(box(20, 310, W - 20, 378), fill=(28, 36, 52, 255))
+    days = ["SEN", "SEL", "RAB", "KAM", "JUM", "SAB", "MIN"]
+    font_day = load_font(sc(34), bold=True)
+    gx0, gx1 = 44, W - 44
+    col_w = (gx1 - gx0) / 7.0
+    for i, day in enumerate(days):
+        col_fill = (255, 132, 128, 255) if i == 6 else (255, 255, 255, 255)
+        cx = gx0 + (i + 0.5) * col_w
+        bb = d.textbbox((0, 0), day, font=font_day)
+        d.text((sc(cx) - (bb[2] - bb[0]) // 2, sc(326) - bb[1]), day, font=font_day, fill=col_fill)
+    # Date grid (Jan 1, 2027 = Friday -> col index 4)
+    gy0 = 408
+    row_h = 152
+    font_dt = load_font(sc(58), bold=True)
+    start_col = 4
+    for day_num in range(1, 32):
+        idx = start_col + day_num - 1
+        r = idx // 7
+        c = idx % 7
+        x0 = gx0 + c * col_w
+        y0 = gy0 + r * row_h
+        d.rectangle(box(x0 + 4, y0 + 4, x0 + col_w - 4, y0 + row_h - 4), outline=(212, 206, 196, 255), width=sc(3))
+        if day_num == 1:
+            d.ellipse(box(x0 + 18, y0 + 22, x0 + col_w - 18, y0 + row_h - 22), fill=(252, 224, 152, 255), outline=(192, 38, 36, 255), width=sc(6))
+        col_txt = (192, 38, 36, 255) if c == 6 else (24, 28, 36, 255)
+        t = str(day_num)
+        bb = d.textbbox((0, 0), t, font=font_dt)
+        d.text((sc(x0 + col_w * 0.5) - (bb[2] - bb[0]) // 2, sc(y0 + row_h * 0.5) - (bb[3] - bb[1]) // 2 - bb[1]), t, font=font_dt, fill=col_txt)
+    # Bottom village footer
+    font_ft = load_font(sc(34), bold=True)
+    ft = "RT 03 DESA SUKAMAJU"
+    bb = d.textbbox((0, 0), ft, font=font_ft)
+    d.text(((W * SS - (bb[2] - bb[0])) // 2, sc(1245) - bb[1]), ft, font=font_ft, fill=(92, 86, 78, 255))
+    finalize(img, OUT_DIR / "calendar_wall.png", w=W, h=H)
+
+
+def build_photo_frame_rt() -> None:
+    W, H = 1024, 1280
+    img, d = new_canvas(W, H)
+    SW, SH = W * SS, H * SS
+    # Thick warm wooden frame
+    d.rectangle((0, 0, SW - 1, SH - 1), fill=(88, 52, 28, 255), outline=OUTLINE, width=sc(18))
+    pad = 78
+    d.rectangle(box(pad - 12, pad - 12, W - pad + 12, H - pad + 12), fill=(214, 178, 102, 255), outline=OUTLINE, width=sc(6))
+    # Inner canvas sky gradient (twilight indigo -> warm dusk horizon)
+    ix0, iy0, ix1, iy1 = sc(pad), sc(pad), sc(W - pad), sc(H - pad)
+    iw, ih = ix1 - ix0, iy1 - iy0
+    t = np.linspace(0.0, 1.0, ih)[:, None]
+    sky = np.zeros((ih, iw, 4), dtype=np.uint8)
+    sky[:, :, 0] = np.clip(22 + 124 * (t ** 1.6), 0, 255).astype(np.uint8)
+    sky[:, :, 1] = np.clip(38 + 86 * (t ** 1.4), 0, 255).astype(np.uint8)
+    sky[:, :, 2] = np.clip(92 + 52 * (1.0 - t * 0.4), 0, 255).astype(np.uint8)
+    sky[:, :, 3] = 255
+    img.paste(Image.fromarray(sky, "RGBA"), (ix0, iy0))
+    d = ImageDraw.Draw(img, "RGBA")
+    # Soft sun/moon glow + crescent moon
+    d.ellipse(box(W - 310, 190, W - 180, 320), fill=(255, 244, 206, 255))
+    d.ellipse(box(W - 275, 175, W - 155, 295), fill=(36, 48, 96, 255))
+    # Far mountain silhouette
+    m_far = [(pad, 780), (260, 440), (490, 620), (740, 380), (W - pad, 740), (W - pad, H - pad), (pad, H - pad)]
+    d.polygon(pts(m_far), fill=(34, 58, 72, 255))
+    # Near mountain ridge
+    m_near = [(pad, 840), (310, 560), (580, 740), (830, 580), (W - pad, 800), (W - pad, H - pad), (pad, H - pad)]
+    d.polygon(pts(m_near), fill=(24, 68, 52, 255))
+    # Rice field terraces (sawah)
+    for k, (yt, col) in enumerate(((790, (56, 124, 64, 255)), (860, (78, 146, 68, 255)), (940, (108, 162, 68, 255)), (1030, (66, 118, 52, 255)))):
+        pts_ter = [(pad, yt + (k % 2) * 18), (W // 2, yt - 24), (W - pad, yt + 14), (W - pad, H - pad), (pad, H - pad)]
+        d.polygon(pts(pts_ter), fill=col)
+        d.line(pts([(pad, yt + (k % 2) * 18), (W // 2, yt - 24), (W - pad, yt + 14)]), fill=(208, 224, 152, 180), width=sc(5))
+    # Tiny village hut silhouette on left ridge
+    d.rectangle(box(240, 740, 326, 795), fill=(46, 36, 28, 255))
+    d.polygon(pts([(224, 744), (283, 698), (342, 744)]), fill=(96, 44, 28, 255))
+    d.rectangle(box(270, 756, 296, 780), fill=(255, 212, 118, 255))
+    # Clean frame inner border
+    d.rectangle(box(pad, pad, W - pad, H - pad), outline=OUTLINE, width=sc(8))
+    finalize(img, OUT_DIR / "photo_frame_rt.png", w=W, h=H)
+
+
+def build_poster_ronda() -> None:
+    W, H = 1200, 1600
+    img, d = new_canvas(W, H)
+    # Wooden border + crisp cream paper
+    d.rectangle(box(0, 0, W, H), fill=(84, 50, 26, 255), outline=OUTLINE, width=sc(16))
+    d.rounded_rectangle(box(44, 44, W - 44, H - 44), radius=sc(14), fill=(248, 244, 232, 255), outline=OUTLINE, width=sc(8))
+    # Red header
+    d.rectangle(box(64, 64, W - 64, 260), fill=(186, 38, 36, 255), outline=OUTLINE, width=sc(6))
+    f_title = load_font(sc(68), bold=True)
+    f_sub = load_font(sc(38), bold=True)
+    for txt, fnt, cy, col in (("JADWAL RONDA MALAM", f_title, 134, (255, 248, 224, 255)), ("RT 03 • DESA SUKAMAJU", f_sub, 216, (255, 255, 255, 255))):
+        bb = d.textbbox((0, 0), txt, font=fnt)
+        d.text(((W * SS - (bb[2] - bb[0])) // 2, sc(cy) - (bb[3] - bb[1]) // 2 - bb[1]), txt, font=fnt, fill=col)
+    # Table header
+    tx0, tx1, c_split = 84, W - 84, 380
+    ty = 304
+    d.rectangle(box(tx0, ty, tx1, ty + 88), fill=(24, 34, 54, 255), outline=OUTLINE, width=sc(5))
+    f_th = load_font(sc(40), bold=True)
+    d.text((sc(tx0 + 60), sc(ty + 22)), "HARI", font=f_th, fill=(255, 236, 152, 255))
+    d.text((sc(c_split + 40), sc(ty + 22)), "PETUGAS RONDA", font=f_th, fill=(255, 236, 152, 255))
+    rows = [
+        ("SENIN", "Bang Jago, Doel, Slamet"),
+        ("SELASA", "Budi, Agus, Wawan"),
+        ("RABU", "Pak RT, Hendra, Tono"),
+        ("KAMIS", "Joko, Rudi, Darma"),
+        ("JUMAT", "Bang Jago, Doel, Andi"),
+        ("SABTU", "Semua Warga (Gilir)"),
+        ("MINGGU", "Budi, Slamet, Pak RT"),
+    ]
+    f_td = load_font(sc(38), bold=True)
+    f_nm = load_font(sc(36), bold=False)
+    row_h = 132
+    for i, (hari, nama) in enumerate(rows):
+        ry = ty + 88 + i * row_h
+        bg = (238, 234, 220, 255) if i % 2 == 0 else (252, 250, 244, 255)
+        d.rectangle(box(tx0, ry, tx1, ry + row_h), fill=bg, outline=(160, 152, 138, 255), width=sc(4))
+        d.line(pts([(c_split, ry), (c_split, ry + row_h)]), fill=(160, 152, 138, 255), width=sc(4))
+        d.text((sc(tx0 + 36), sc(ry + 44)), hari, font=f_td, fill=(176, 36, 32, 255) if i == 4 else (24, 30, 42, 255))
+        d.text((sc(c_split + 34), sc(ry + 46)), nama, font=f_nm, fill=(32, 34, 40, 255))
+    # Footer note box
+    fy = ty + 88 + len(rows) * row_h + 36
+    d.rounded_rectangle(box(tx0, fy, tx1, H - 84), radius=sc(12), fill=(252, 234, 174, 255), outline=(186, 128, 32, 255), width=sc(6))
+    f_nt = load_font(sc(34), bold=True)
+    for txt, ny in (("KENTONGAN: 3x = Aman  |  5x = Darurat", fy + 40), ("Mulai 22.00 - 04.00 WIB • Wajib Lapor!", fy + 94)):
+        bb = d.textbbox((0, 0), txt, font=f_nt)
+        d.text(((W * SS - (bb[2] - bb[0])) // 2, sc(ny) - bb[1]), txt, font=f_nt, fill=(48, 30, 12, 255))
+    finalize(img, OUT_DIR / "poster_ronda.png", w=W, h=H)
+
+
+if __name__ == "__main__":
+    build_sign_ketua_rt()
+    build_clock_face()
+    build_calendar_wall()
+    build_photo_frame_rt()
+    build_poster_ronda()
+    print("Generated v2.2 graphic textures in assets/")
