@@ -1,0 +1,135 @@
+name: Render Jagal Gabut v2.2 (Rich Background & Detail Fix)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - "gen_assets_jagal_gabut.py"
+      - "render_jagal_gabut_preview.py"
+      - ".github/workflows/render_jagal_gabut_v22_bg_upgrade.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  render-v22-bg-upgrade:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python deps (Pillow + numpy)
+        run: |
+          python -m pip install --upgrade pip
+          pip install pillow numpy
+
+      - name: Install Blender 4.5.0
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxrender1 libxi6 libxkbcommon0 libsm6 libgl1 libglib2.0-0
+          wget -q https://download.blender.org/release/Blender4.5/blender-4.5.0-linux-x64.tar.xz
+          tar -xf blender-4.5.0-linux-x64.tar.xz
+          sudo mv blender-4.5.0-linux-x64 /opt/blender
+          sudo ln -sf /opt/blender/blender /usr/local/bin/blender
+          blender --version
+
+      - name: Optional CC0 night HDRI download (fallback to procedural world)
+        env:
+          NIGHT_HDRI_URL: ${{ vars.NIGHT_HDRI_URL }}
+        run: |
+          mkdir -p hdri
+          if [ -n "$NIGHT_HDRI_URL" ]; then
+            curl -fsSL --max-time 25 -o hdri/night.hdr "$NIGHT_HDRI_URL" || rm -f hdri/night.hdr
+          fi
+          ls -lh hdri || true
+
+      - name: Generate v2.2 2D sprites & sharp graphic textures
+        run: python gen_assets_jagal_gabut.py
+
+      - name: Render 4 Blender 4.5 PBR v2.2 dioramas (Rich Background & Detail Fix)
+        run: blender --background --python render_jagal_gabut_preview.py
+
+      - name: Build QA contact sheet and report (Luma/Contrast/Noise + v2.2 Checks)
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          import numpy as np
+          from PIL import Image
+
+          renders = sorted(Path("renders").glob("*.png"))
+          qa_dir = Path("qa")
+          qa_dir.mkdir(exist_ok=True)
+          if renders:
+              imgs = [Image.open(p).convert("RGB").resize((360, 640), Image.Resampling.LANCZOS) for p in renders[:4]]
+              sheet = Image.new("RGB", (720, 1280), (12, 14, 24))
+              for i, im in enumerate(imgs):
+                  sheet.paste(im, ((i % 2) * 360, (i // 2) * 640))
+              sheet.save(qa_dir / "qa_jagal_gabut_latest.jpg", quality=92)
+
+          lines = [
+              "# QA Report - Jagal Gabut v2.2 (Rich Background & Detail Fix)",
+              "",
+              f"- Total renders: {len(renders)}",
+              "",
+              "| Render | Size | Luma (Mean) | Contrast (Std) | Noise (HF Est) |",
+              "| --- | --- | --- | --- | --- |",
+          ]
+          for p in renders:
+              arr = np.asarray(Image.open(p).convert("RGB"), dtype=np.float32)
+              luma = 0.2126 * arr[:, :, 0] + 0.7152 * arr[:, :, 1] + 0.0722 * arr[:, :, 2]
+              mean_l = float(np.mean(luma))
+              std_l = float(np.std(luma))
+              lap = (
+                  -4.0 * luma[1:-1, 1:-1]
+                  + luma[:-2, 1:-1]
+                  + luma[2:, 1:-1]
+                  + luma[1:-1, :-2]
+                  + luma[1:-1, 2:]
+              )
+              noise_est = float(np.median(np.abs(lap)) / (0.6745 * 4.0))
+              lines.append(
+                  f"| `{p.name}` | {p.stat().st_size // 1024} KB | {mean_l:.2f} | {std_l:.2f} | {noise_est:.3f} |"
+              )
+
+          tech_path = qa_dir / "tech_verification.json"
+          if tech_path.exists():
+              tech = json.loads(tech_path.read_text(encoding="utf-8"))
+              lines += [
+                  "",
+                  "## Verifikasi 10 Teknik Grafis Sinematik",
+                  "",
+                  "| # | Teknik | Status | Detail Implementasi |",
+                  "| --- | --- | --- | --- |",
+              ]
+              for k in sorted(tech.keys()):
+                  item = tech[k]
+                  lines.append(f"| {k[:2]} | **{item['name']}** | `{item['status']}` | {item['detail']} |")
+
+          (qa_dir / "qa_report_latest.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+          print("\n".join(lines))
+          PY
+
+      - name: Commit QA artifacts to main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add qa/qa_jagal_gabut_latest.jpg qa/qa_report_latest.md
+          git diff --cached --quiet || (git commit -m "Update QA preview v2.2 bg-upgrade jagal-gabut [skip ci]" && git push)
+
+      - name: Upload v2.2 bg-upgrade artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: jagal-gabut-v22-bg-upgrade
+          path: |
+            assets/*.png
+            renders/*.png
+            qa/qa_jagal_gabut_latest.jpg
+            qa/qa_report_latest.md
+            qa/tech_verification.json
